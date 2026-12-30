@@ -122,7 +122,8 @@
                     <div class="h-5 w-[1px] bg-slate-200 hidden sm:block"></div>
                     <div class="flex flex-col">
                         <div class="flex items-center gap-2">
-                            <div class="bg-kcis-blue text-white px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-widest shrink-0">SY26-27</div>
+                            <div id="yearBadge" class="bg-kcis-blue text-white px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-widest shrink-0">SY26-27</div>
+                            <select id="yearSelect" class="hidden bg-kcis-blue text-white px-1 py-0.5 rounded text-[9px] font-black uppercase tracking-widest shrink-0 border-0" aria-label="School year"></select>
                             <h1 class="text-[15px] sm:text-base font-black text-slate-800 tracking-tight leading-tight">中學部國際處課本查詢入口網站</h1>
                         </div>
                         <p class="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-tighter mt-0.5">IPD Textbook & Course Sequence Portal</p>
@@ -304,7 +305,32 @@
                 <button onclick="location.reload()" class="bg-kcis-blue text-white font-black text-xs uppercase tracking-widest px-6 py-2.5 rounded-xl hover:opacity-90">重新整理 Refresh</button>`;
         }
 
-        const CACHE_KEY = 'kcis_portal_data_v1';
+        // ── 學年切換（由試算表「設定」分頁控制，不用改程式）──
+        // 設定分頁 Current Year＝現行學年標籤（例：SY27-28）；Archive Years＝舊學年（例：SY2627:SY26-27, SY2526:SY25-26）。
+        // Archive Years 留白就不顯示選單。舊學年的書單放在 G7_SY2627 … G12_SY2627 分頁。
+        let currentYear = '';
+        const YEAR_CFG_KEY = 'kcis_portal_years_v1';
+        function cacheKeyFor(y) { return 'kcis_portal_data_v1' + (y ? '_' + y : ''); }
+        function renderYearSelect(cfg) {
+            const sel = document.getElementById('yearSelect'), badge = document.getElementById('yearBadge');
+            if (!sel || !badge || !cfg) return;
+            if (cfg.currentYear) badge.textContent = cfg.currentYear;
+            const arch = (cfg.archiveYears || []);
+            if (!arch.length) { sel.classList.add('hidden'); badge.classList.remove('hidden'); return; }
+            const years = [{ id: '', label: cfg.currentYear || 'Current' }].concat(arch);
+            sel.innerHTML = years.map(y => `<option value="${y.id}">${y.label}</option>`).join('');
+            sel.value = years.some(y => y.id === currentYear) ? currentYear : '';
+            sel.classList.remove('hidden'); badge.classList.add('hidden');
+            sel.onchange = () => { currentYear = sel.value; init(); };
+        }
+        async function setupYearSelect() {
+            try { renderYearSelect(JSON.parse(localStorage.getItem(YEAR_CFG_KEY))); } catch (e) {}
+            try {
+                const cfg = await fetchJson(API_BASE + "?action=getSettings", 2);
+                try { localStorage.setItem(YEAR_CFG_KEY, JSON.stringify({ currentYear: cfg.currentYear, archiveYears: cfg.archiveYears })); } catch (e) {}
+                renderYearSelect(cfg);
+            } catch (e) { /* 讀不到設定就維持現狀 */ }
+        }
 
         function applyData() {
             setupFilters();
@@ -335,6 +361,8 @@
         }
 
         async function init() {
+            const CACHE_KEY = cacheKeyFor(currentYear);
+            const yearQuery = currentYear ? '?year=' + encodeURIComponent(currentYear) : '';
             let cachedStr = null;
             try { cachedStr = localStorage.getItem(CACHE_KEY); } catch (e) {}
 
@@ -361,7 +389,7 @@
             // 3) 背景抓最新資料，回來再更新（內容沒變就不重畫，避免打斷操作）
             try {
                 const [bookRes, courseRes] = await Promise.all([
-                    fetchJson(API_BASE),
+                    fetchJson(API_BASE + yearQuery),
                     fetchJson(API_BASE + "?action=getCourseData")
                 ]);
                 const books = bookRes.map(item => fixKeys(item));
@@ -1124,6 +1152,7 @@
 
         // --- 啟動邏輯：確保 Loader 優先呈現 ---
         window.addEventListener('load', () => {
+            setupYearSelect();
             init();
             applyHashTab();                                    // 開啟時依網址錨點選分頁
         });
