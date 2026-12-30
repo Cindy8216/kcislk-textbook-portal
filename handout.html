@@ -68,7 +68,7 @@
 
 <div class="bar no-print">
   <b>KCIS 發書名單</b>
-  <span class="tag">SY26-27</span>
+  <span class="tag" id="semTag">SY26-27</span>
   <label style="font-size:13px;font-weight:700;">班級：</label>
   <select id="scope" onchange="render()">
     <option value="__NUM__">全部雙語班</option>
@@ -83,6 +83,9 @@
 <script>
 const API_BASE = "https://script.google.com/macros/s/AKfycbwmKGOz4eSzEuyt65P6T2_knuNkj3LpCmnfJPXK8r4GM-MdUUfwVys1YMw7T-uY59Y-gQ/exec";
 const TODAY = new Date().toLocaleDateString("zh-TW", { year:"numeric", month:"2-digit", day:"2-digit" });
+
+const DEFAULT_INSTRUCTION = "說明：請導師發書後，於「勾選」欄打勾；筆記本每人各 1 本（見上方提醒）；標示「電子書」者無實體、免勾選。全部發放完畢後，請於下方簽名，並將簽收單連同未發出的書籍(開學日未到校學生的書)一併交回 IPD，謝謝老師。";
+let SETTINGS = { semesterLabel:"", handoutInstruction:"", subjects:[], supplies:true };   // 來自試算表「設定」分頁，讀不到就用內建預設
 
 let allClasses = [];
 let numericClasses = [];   // 雙語班（純數字）
@@ -151,8 +154,20 @@ function reminderText(supplies, count){
   return supplies.map((s,i)=> `${esc(s.title)}：每人 ${qtys[i]} 本，全班 ${cnts[i]} 人 → 共 ${qtys[i]*cnts[i]} 本`).join("；");
 }
 
+async function loadSettings(){
+  try{
+    const s = await fetchJson(API_BASE + "?action=getSettings", 2);
+    if (s && typeof s === "object" && !s.error) SETTINGS = Object.assign(SETTINGS, s);
+  }catch(e){ /* 讀不到設定就用內建文字，不影響列印 */ }
+  if (SETTINGS.semesterLabel) {
+    document.getElementById("semTag").textContent = SETTINGS.semesterLabel;
+    document.title = "發書名單（列印）| KCIS IPD " + SETTINGS.semesterLabel;
+  }
+}
+
 async function init(){
   try{
+    await loadSettings();
     allClasses = await fetchJson(API_BASE + "?action=getClasses");
     numericClasses = allClasses.filter(isNumeric).sort((a,b)=>parseInt(a)-parseInt(b));
     letterClasses = allClasses.filter(c=>!isNumeric(c)).sort();
@@ -233,7 +248,7 @@ function classSection(hr, res){
       <div class="cls-head">${esc(hr)} 班　發書名單（依書分）</div>
       <div class="cls-sub">列印日期：${TODAY}　｜　全班 ${count} 人　｜　書種 ${books.length} 種</div>
       ${reminder ? `<div class="reminder">📓 筆記本提醒　${reminder}</div>` : ""}
-      <div class="instruction">說明：請導師發書後，於「勾選」欄打勾；筆記本每人各 1 本（見上方提醒）；標示「電子書」者無實體、免勾選。全部發放完畢後，請於下方簽名，並將簽收單連同未發出的書籍(開學日未到校學生的書)一併交回 IPD，謝謝老師。</div>
+      <div class="instruction">${esc(SETTINGS.handoutInstruction || DEFAULT_INSTRUCTION)}</div>
       ${booksHTML}
       <div class="sign">導師簽名：<span class="line"></span>　日期：<span class="date"></span></div>
     </section>`;
